@@ -1605,6 +1605,26 @@ if(window.ResizeObserver)new ResizeObserver(c).observe(st);if(window.MX)MX.on(fu
 @media(max-width:780px){footer{padding-bottom:calc(5.5rem + env(safe-area-inset-bottom))!important}}
 /* iOS/Android приближают страницу при фокусе на поле со шрифтом меньше 16px: на сенсорных экранах держим 16px, масштаб не трогаем */
 @media (hover:none) and (pointer:coarse){.mxc-f input,.terminal input,.terminal textarea,.terminal select,.dd-btn{font-size:16px!important}}
+
+/* ---- живой чат: оценка, ошибки отправки ---- */
+.mxc-b.mxc-err{opacity:.75;outline:1px dashed #ff4d8d;cursor:pointer}
+.mxc-b.mxc-err::after{content:attr(data-re);display:block;margin-top:.25rem;font-size:.7rem;color:#8a0f3c;font-weight:700}
+.mxc-b.mxc-rate{align-self:stretch;max-width:100%;display:flex;flex-direction:column;gap:.7rem;white-space:normal;animation:mxi .5s cubic-bezier(.3,1.4,.5,1) both}
+.mxc-rt{font-weight:700;line-height:1.4}
+.mxc-stars{display:flex;justify-content:center;gap:.2rem}
+.mxc-stars button{width:44px;height:44px;border:0;border-radius:12px;background:transparent;cursor:pointer;font-size:2rem;line-height:1;color:#3a4358;transition:color .15s,transform .15s,text-shadow .15s;-webkit-tap-highlight-color:transparent}
+.mxc-stars button.on{color:#ffd24a;text-shadow:0 0 14px rgba(255,210,74,.65)}
+.mxc-stars button:hover{transform:scale(1.15)}
+.mxc-stars button:focus-visible,.mxc-ra button:focus-visible{outline:2px solid var(--c);outline-offset:2px}
+.mxc-rc{width:100%;resize:none;padding:.65rem .8rem;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:inherit;font:400 .88rem var(--sans);outline:0}
+.mxc-rc:focus{border-color:var(--c);box-shadow:0 0 0 3px rgba(0,243,255,.15)}
+.mxc-ra{display:flex;gap:.5rem}
+.mxc-ra button{flex:1;padding:.65rem .8rem;border-radius:12px;cursor:pointer;font:700 .85rem var(--sans);transition:.2s}
+.mxc-ra .mxc-go{border:0;color:#03060c;background:linear-gradient(135deg,var(--c),var(--v))}
+.mxc-ra .mxc-sk{color:var(--muted);background:transparent;border:1px solid rgba(255,255,255,.14)}
+.mxc-ra button:disabled,.mxc-rc:disabled,.mxc-stars button:disabled{opacity:.5;cursor:default}
+.mxc-re2{font-size:.78rem;color:#ff7aa8}
+.mxc-f input:disabled{opacity:.55}
 </style>
 <div id="mxc" aria-live="off">
   <div class="mxc-hi" id="mxc-hi"><span id="mxc-hit" role="button" tabindex="0"></span><button type="button" class="mxc-hx" id="mxc-hx" aria-label="Close">✕</button></div>
@@ -1625,6 +1645,7 @@ var CFG={
   TG:'maisonax_support',          // куда уходят заявки (Telegram)
   LEADS:'https://msnxbot.netlify.app/api/lead', // тот же эндпоинт, что и у формы на лендинге (заявка сразу приходит в Telegram)
   API:'',                       // URL вашего LLM-бэкенда — необязательно: POST {messages,lang} → {reply}
+  LIVE:'https://msnxbot.netlify.app/.netlify/functions/chat', // живой чат с оператором (Netlify Function chat.mjs)
   GREET_DELAY:6000
 };
 var $=function(i){return document.getElementById(i)},root=$('mxc'),M=$('mxc-m'),Q=$('mxc-q'),I=$('mxc-i');
@@ -1697,8 +1718,8 @@ function add(txt,who,noSave){var d=document.createElement('div');d.className='mx
 function chips(a,fn){Q.innerHTML='';a.forEach(function(t,i){var b=document.createElement('button');b.type='button';b.textContent=t;b.style.animationDelay=i*70+'ms';b.onclick=function(){fn(t)};Q.appendChild(b)})}
 function typing(){var d=document.createElement('div');d.className='mxc-b bot mxc-ty';d.innerHTML='<i></i><i></i><i></i>';M.appendChild(d);M.scrollTop=M.scrollHeight;return d}
 function say(txt,after,ms){var t=typing();setTimeout(function(){t.remove();add(txt,'bot');after&&after()},ms||Math.min(1400,500+txt.length*7))}
-function home(){chips(tr(UI.chips),function(t){send(t)})}
-function more(){chips(tr(UI.more).concat(tr(UI.chips).slice(-1)),function(t){send(t)})}
+function home(){if(live.on()){Q.innerHTML='';return}chips(tr(UI.chips).concat(CFG.LIVE?[tr(UI.opb)]:[]),function(t){send(t)})}
+function more(){if(live.on()){Q.innerHTML='';return}chips(tr(UI.more).concat(tr(UI.chips).slice(-1)).concat(CFG.LIVE?[tr(UI.opb)]:[]),function(t){send(t)})}
 
 /* ---------- ЗАЯВКА ---------- */
 function fmt(l){return 'MAISONAX · '+tr({ru:'Заявка из чата',en:'Chat request',hy:'Հայտ չատից'})+'\n'+tr({ru:'Имя',en:'Name',hy:'Անուն'})+': '+l.name+'\n'+tr({ru:'Контакт',en:'Contact',hy:'Կոնտակտ'})+': '+l.contact+'\n'+tr({ru:'Услуга',en:'Service',hy:'Ծառայություն'})+': '+(l.svc?tr(UI.svcs)[SVC_RU.indexOf(l.svc)]:'—')+(l.svcRaw?' ('+l.svcRaw+')':'')+'\n'+tr({ru:'Задача',en:'Task',hy:'Խնդիր'})+': '+(l.task||'—')+'\n'+'\nLang: '+L()+' · '+location.href}
@@ -1730,8 +1751,153 @@ function flow(v){
   else if(S.step===3){S.lead.niche=v.slice(0,60);Q.innerHTML='';finish()}
 }
 
+/* ---------- ЖИВОЙ ЧАТ С ОПЕРАТОРОМ ---------- */
+Object.assign(UI,{
+ opb:{ru:'👤 Позвать оператора',en:'👤 Call an operator',hy:'👤 Կանչել օպերատորին'},
+ opWait:{ru:'Подключаю оператора…',en:'Connecting an operator…',hy:'Միացնում եմ օպերատորին…'},
+ opOk:{ru:'Оператор уведомлён ✅ Напишите ваш вопрос — ответ появится здесь.',en:'The operator has been notified ✅ Type your question — the reply will appear here.',hy:'Օպերատորը ծանուցված է ✅ Գրեք ձեր հարցը․ պատասխանը կհայտնվի այստեղ։'},
+ opFail:{ru:'Не удалось подключить оператора 😔 Попробуйте ещё раз чуть позже или напишите в Telegram @maisonax_support.',en:'We couldn’t connect an operator 😔 Please try again in a moment or write to Telegram @maisonax_support.',hy:'Չհաջողվեց միացնել օպերատորին 😔 Փորձեք մի փոքր ուշ կամ գրեք Telegram @maisonax_support։'},
+ opRate:{ru:'Слишком часто. Подождите немного и попробуйте снова.',en:'Too many attempts. Please wait a bit and try again.',hy:'Չափազանց հաճախ է։ Սպասեք և կրկին փորձեք։'},
+ opOn:{ru:'✅ {n} на связи',en:'✅ {n} has joined',hy:'✅ {n}-ը միացել է'},
+ stOp:{ru:'● оператор',en:'● operator',hy:'● օպերատոր'},
+ phRate:{ru:'Сначала оцените диалог ⭐',en:'Please rate the chat first ⭐',hy:'Նախ գնահատեք զրույցը ⭐'},
+ retry:{ru:'Не отправлено. Нажмите, чтобы повторить',en:'Not sent. Tap to retry',hy:'Չուղարկվեց։ Սեղմեք կրկնելու համար'},
+ rateT:{ru:'Диалог завершён. Как вы оцениваете качество обслуживания?',en:'The chat is over. How would you rate our service?',hy:'Զրույցն ավարտված է։ Ինչպե՞ս եք գնահատում սպասարկումը։'},
+ rateC:{ru:'Комментарий (необязательно)',en:'Comment (optional)',hy:'Մեկնաբանություն (ոչ պարտադիր)'},
+ rateSend:{ru:'Отправить',en:'Send',hy:'Ուղարկել'},
+ rateSkip:{ru:'Пропустить',en:'Skip',hy:'Բաց թողնել'},
+ rateErr:{ru:'Не получилось отправить. Попробуйте ещё раз.',en:'Couldn’t send. Please try again.',hy:'Չհաջողվեց ուղարկել։ Կրկին փորձեք։'},
+ thanks:{ru:'Спасибо за оценку! 💙',en:'Thank you for your rating! 💙',hy:'Շնորհակալություն գնահատականի համար։ 💙'}
+});
+/* команда «оператор» в любом регистре и в любой короткой фразе (до 40 символов): «оператор», «/operator», «хочу оператора», «call an operator», «օպերատոր» и т.д. */
+var OPRE=/^(?=.{1,40}$)(?=.*(\/operator|оператор|operator|\bhuman\b|\u0585\u057a\u0565\u0580\u0561\u057f\u0578\u0580))/i;
+var LS='mxlive1';
+var live={sid:'',state:'bot',cursor:'',seen:{},buf:[],timer:0,fails:0,busy:false,ready:false,needRate:0,opShown:false,calling:false};
+live.on=function(){return live.state==='operator'||live.state==='rating'};
+try{var lv=JSON.parse(localStorage.getItem(LS)||'null');if(lv&&/^[A-Za-z0-9-]{16,64}$/.test(lv.sid||'')&&(lv.state==='operator'||lv.state==='rating')){live.sid=lv.sid;live.state=lv.state}}catch(e){}
+function lsave(){try{if(live.on())localStorage.setItem(LS,JSON.stringify({sid:live.sid,state:live.state}));else localStorage.removeItem(LS)}catch(e){}}
+function newSid(){try{if(window.crypto&&crypto.randomUUID)return crypto.randomUUID()}catch(e){}return 's'+Date.now().toString(36)+Math.random().toString(36).slice(2,12)+Math.random().toString(36).slice(2,12)}
+function api(act,body,ms){
+  var c=window.AbortController?new AbortController():null,tm=c?setTimeout(function(){c.abort()},ms||12000):0;
+  var url=CFG.LIVE+'?a='+act+(body?'':'&sid='+encodeURIComponent(live.sid)+'&since='+encodeURIComponent(live.cursor)+'&_='+Date.now());
+  var o={method:body?'POST':'GET'};
+  if(c)o.signal=c.signal;
+  if(body){o.headers={'Content-Type':'application/json'};o.body=JSON.stringify(body)}
+  return fetch(url,o).then(function(r){clearTimeout(tm);return r.json().then(function(d){d=d||{};d.http=r.status;return d},function(){return{http:r.status}})},function(e){clearTimeout(tm);throw e});
+}
+function setMode(){
+  var st=$('mxc-st');if(st)st.textContent=live.on()?tr(UI.stOp):tr(UI.st);
+  I.placeholder=live.state==='rating'?tr(UI.phRate):tr(UI.ph);
+  I.disabled=live.state==='rating';
+  if(live.on())Q.innerHTML='';
+}
+function lend(){
+  clearTimeout(live.timer);live.state='bot';live.sid='';live.cursor='';live.seen={};live.buf=[];live.opShown=false;live.needRate=0;live.fails=0;
+  lsave();setMode();var r=$('mxc-rate');if(r)r.remove();
+}
+function lrender(m){
+  if(!m||!m.id||live.seen[m.id])return;
+  if(!live.ready){live.buf.push(m);if(m.from==='operator')$('mxc-dot').classList.add('on');return}
+  live.seen[m.id]=1;
+  if(m.from==='client'){if(m.cid&&live.seen['c'+m.cid])return;add(m.text,'me',1)}
+  else if(m.from==='operator'){
+    if(!live.opShown){live.opShown=true;add(tr(UI.opOn).replace('{n}',function(){return m.op||'Operator'}),'bot',1)}
+    add(m.text,'bot',1);
+    if(!root.classList.contains('open'))$('mxc-dot').classList.add('on');
+  }
+  else if(m.from==='system'&&(m.kind==='connected'||m.kind==='switched')&&m.text){
+    live.opShown=true;add(m.text,'bot',1); // «Подключен оператор: Давид» / «Оператор переключён: Андрей»
+    if(!root.classList.contains('open'))$('mxc-dot').classList.add('on');
+  }
+}
+function lready(){if(live.ready)return;live.ready=true;setMode();var b=live.buf.splice(0);b.forEach(lrender);if(live.needRate){live.needRate=0;showRate()}}
+function lnext(){
+  var base=document.hidden?15000:(root.classList.contains('open')?2500:6000);
+  live.timer=setTimeout(lpoll,Math.min(30000,base*(1+Math.min(live.fails,4))));
+}
+function lpoll(){
+  clearTimeout(live.timer);
+  if(!CFG.LIVE||!live.on()||live.busy)return;
+  live.busy=true;
+  api('poll',null,10000).then(function(d){
+    live.busy=false;
+    if(!d||!d.ok)throw 0;
+    live.fails=0;
+    (d.msgs||[]).forEach(function(m){lrender(m);if(m.id>live.cursor)live.cursor=m.id});
+    if(d.state==='rating'){if(live.state!=='rating'){live.state='rating';lsave();setMode()}showRate();return}
+    if(d.state!=='operator'){lend();return}
+    lnext();
+  }).catch(function(){live.busy=false;live.fails++;lnext()});
+}
+function lpost(v,cid,node){
+  api('send',{sid:live.sid,text:v,cid:cid}).then(function(d){
+    if(d&&d.ok){if(node){node.classList.remove('mxc-err');node.onclick=null}return}
+    if(d&&d.http===409){lpoll();return}
+    throw 0;
+  }).catch(function(){
+    if(!node)return;
+    node.classList.add('mxc-err');node.setAttribute('data-re',tr(UI.retry));
+    node.onclick=function(){node.classList.remove('mxc-err');node.onclick=null;lpost(v,cid,node)};
+  });
+}
+function liveSend(v){
+  if(live.state!=='operator')return;
+  var cid=Math.random().toString(36).slice(2,10)+Date.now().toString(36),node=M.lastChild;
+  live.seen['c'+cid]=1;lpost(v,cid,node);
+}
+function callOperator(){
+  if(live.on()||live.calling)return;
+  live.calling=true;track('chat_operator');
+  var nm=(S.lead&&S.lead.name)||'',hist=S.hist.slice(-12),sid=newSid();
+  S.step=0;S.lead={};save();Q.innerHTML='';
+  add(tr(UI.opWait),'bot',1);
+  var wait=M.lastChild;
+  api('operator',{sid:sid,name:nm,lang:L(),page:location.href,transcript:hist}).then(function(d){
+    live.calling=false;
+    if(!d||!d.ok)throw d||0;
+    live.sid=sid;live.state=d.state||'operator';live.cursor='';live.seen={};live.opShown=false;live.fails=0;
+    lsave();setMode();add(tr(UI.opOk),'bot',1);lpoll();
+  }).catch(function(e){
+    live.calling=false;
+    if(wait&&wait.parentNode)wait.remove();
+    add(tr(e&&e.http===429?UI.opRate:UI.opFail),'bot');home();
+  });
+}
+function showRate(){
+  if(!live.ready){live.needRate=1;return}
+  if($('mxc-rate'))return;
+  var val=0,bt=[],d=document.createElement('div');
+  d.className='mxc-b bot mxc-rate';d.id='mxc-rate';
+  d.innerHTML='<div class="mxc-rt"></div><div class="mxc-stars" role="radiogroup"></div><textarea class="mxc-rc" maxlength="500" rows="2"></textarea><div class="mxc-ra"><button type="button" class="mxc-go" disabled></button><button type="button" class="mxc-sk"></button></div><div class="mxc-re2" hidden></div>';
+  var tt=d.querySelector('.mxc-rt'),st=d.querySelector('.mxc-stars'),ta=d.querySelector('textarea'),go=d.querySelector('.mxc-go'),sk=d.querySelector('.mxc-sk'),er=d.querySelector('.mxc-re2');
+  tt.textContent=tr(UI.rateT);st.setAttribute('aria-label',tr(UI.rateT));ta.placeholder=tr(UI.rateC);go.textContent=tr(UI.rateSend);sk.textContent=tr(UI.rateSkip);er.textContent=tr(UI.rateErr);
+  function paint(n){bt.forEach(function(b,i){b.classList.toggle('on',i<n);b.setAttribute('aria-checked',String(i+1===val))})}
+  for(var i=1;i<=5;i++)(function(n){
+    var b=document.createElement('button');b.type='button';b.setAttribute('role','radio');b.setAttribute('aria-checked','false');b.setAttribute('aria-label',n+' / 5');b.textContent='\u2605';
+    b.onmouseenter=function(){paint(n)};b.onfocus=function(){paint(n)};
+    b.onclick=function(){val=n;go.disabled=false;paint(n)};
+    st.appendChild(b);bt.push(b);
+  })(i);
+  st.onmouseleave=function(){paint(val)};
+  function lock(x){go.disabled=x||!val;sk.disabled=x;ta.disabled=x;bt.forEach(function(b){b.disabled=x})}
+  function done(body){
+    lock(true);er.hidden=true;
+    api('rate',body).then(function(r){
+      if(r&&(r.ok||r.http===409)){d.remove();add(tr(UI.thanks),'bot',1);lend();setTimeout(home,500)}else throw 0;
+    }).catch(function(){lock(false);er.hidden=false});
+  }
+  go.onclick=function(){if(val)done({sid:live.sid,rating:val,comment:ta.value.trim().slice(0,500)})};
+  sk.onclick=function(){done({sid:live.sid,skip:true})};
+  M.appendChild(d);M.scrollTop=M.scrollHeight;
+}
+function lwake(){if(live.on()){live.fails=0;lpoll()}}
+document.addEventListener('visibilitychange',function(){if(!document.hidden)lwake()});
+window.addEventListener('online',lwake);
+
 /* ---------- МОЗГ ---------- */
 function reply(v){
+  if(live.on()){liveSend(v);return}
+  if(CFG.LIVE&&OPRE.test(v.replace(/^[^a-z\u0430-\u044f\u0451\u0531-\u0586\/]+/i,'').trim())){callOperator();return}
   if(S.step){flow(v);return}
   if(LEAD.test(v)||/📝/.test(v)){S.step=1;S.lead={};save();Q.innerHTML='';track('chat_lead_start');say(tr(UI.askName));return}
   if(CFG.API){var t=typing();fetch(CFG.API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:S.hist.slice(-12).map(function(h){return{role:h[0]==='me'?'user':'assistant',content:h[1]}}),lang:L()})}).then(function(r){return r.json()}).then(function(j){t.remove();add(j.reply,'bot');more()}).catch(function(){t.remove();local(v)});return}
@@ -1741,16 +1907,16 @@ function local(v){
   for(var i=0;i<KB.length;i++)if(KB[i][0].test(v)){say(tr(KB[i][1]),more);return}
   say(tr(UI.fb),home)
 }
-function send(v){v=(v||'').trim();if(!v)return;add(v,'me');I.value='';Q.innerHTML='';track('chat_msg');reply(v)}
+function send(v){v=(v||'').trim();if(!v)return;add(v,'me',live.on());I.value='';Q.innerHTML='';track('chat_msg');reply(v)}
 
 /* ---------- UI ---------- */
-function labels(){I.placeholder=tr(UI.ph);$('mxc-st').textContent=tr(UI.st);$('mxc-hit').textContent=tr(UI.hi);$('mxc-nm').textContent=tr({ru:'Артем',en:'Artem',hy:'Արտեմ'})}
+function labels(){I.placeholder=tr(UI.ph);$('mxc-st').textContent=tr(UI.st);$('mxc-hit').textContent=tr(UI.hi);setMode();$('mxc-nm').textContent=tr({ru:'Артем',en:'Artem',hy:'Արտեմ'})}
 function open(o){root.classList.toggle('open',o);$('mxc-fab').setAttribute('aria-expanded',o);$('mxc-hi').classList.remove('on');$('mxc-dot').classList.remove('on');S.seen=true;
-  if(o){track('chat_open');if(!S.hist.length){say(tr(UI.hello),home,900)}else if(!M.children.length){S.hist.forEach(function(h){add(h[1],h[0],1)});home()}setTimeout(function(){I.focus({preventScroll:true})},450)}}
+  if(o){track('chat_open');if(!S.hist.length){if(!live.on())say(tr(UI.hello),home,900)}else if(!M.children.length){S.hist.forEach(function(h){add(h[1],h[0],1)});home()}lready();setTimeout(function(){I.focus({preventScroll:true})},450)}}
 function reset(){S={step:0,lead:{},hist:[],seen:true};save();M.innerHTML='';Q.innerHTML='';say(tr(UI.hello),home,700)}
 $('mxc-fab').onclick=function(){open(!root.classList.contains('open'))};
 $('mxc-cl').onclick=function(){open(false);$('mxc-fab').focus()};
-$('mxc-rs').onclick=reset;
+$('mxc-rs').onclick=function(){if(live.on())return;reset()};
 $('mxc-hi').onclick=function(){open(true)};
 $('mxc-hit').onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();open(true)}};
 $('mxc-hx').onclick=function(e){e.stopPropagation();$('mxc-hi').classList.remove('on')};
@@ -1765,6 +1931,7 @@ $('mxc-fab').addEventListener('click',function(){setTimeout(function(){down(fals
 I.addEventListener('focus',function(){setTimeout(function(){down(false)},350)});
 
 if(!S.seen)setTimeout(function(){if(!root.classList.contains('open')){$('mxc-hi').classList.add('on');$('mxc-dot').classList.add('on');setTimeout(function(){$('mxc-hi').classList.remove('on')},9000)}},CFG.GREET_DELAY);
+if(live.on())lpoll();
 window.MaxChat={open:function(){open(true)},close:function(){open(false)},ask:function(t){open(true);send(t)}};
 })();
 </script>
